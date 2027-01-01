@@ -54,6 +54,9 @@ button{font:inherit;cursor:pointer;min-height:36px}
 .eq span{width:3px;height:18px;border-radius:2px;background:#f3d98b;transform-origin:bottom;animation:eq .9s ease-in-out infinite}
 @keyframes eq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
 [hidden]{display:none!important}
+#ytWrap{position:fixed;left:-9999px;bottom:0;width:200px;height:200px;opacity:0;pointer-events:none;overflow:hidden}
+.musiccredit{margin-top:28px;font-family:Montserrat,sans-serif;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,238,218,.65)}
+.musiccredit a{color:rgba(243,217,139,.85);text-decoration:none;border-bottom:1px dotted rgba(243,217,139,.5)}
 
 main{position:relative;z-index:10;max-width:640px;margin:0 auto}
 section{padding:80px 24px;text-align:center;position:relative}
@@ -319,17 +322,21 @@ footer .orn.last{margin-top:40px}
         <p class="fam">The DK &amp; Patil Families</p>
         <h2 class="script names">Thatva Jain &amp;<br>Pralhad Patil</h2>
         <p class="date">27 January 2027 · Pune</p>
+        <p class="musiccredit">Music · <a href="https://www.youtube.com/shorts/tforxWdBU-U" target="_blank" rel="noopener noreferrer">Until I Found You — Stephen Sanchez (instrumental)</a></p>
         <div class="orn last" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"/></svg></div>
       </div>
     </footer>
   </main>
 </div>
 
+<div id="ytWrap" aria-hidden="true"><div id="ytPlayer"></div></div>
+<script src="https://www.youtube.com/iframe_api"></script>
 <script>
 (function(){
 "use strict";
 var cover=document.getElementById("cover"),app=document.getElementById("app");
 var music=null,musicOn=false;
+var ytPlayer=null,ytReady=false,ytFailed=false,ytPlaying=false,wantMusic=false,fallbackTimer=null;
 
 /* petals */
 var petals=document.getElementById("petals");
@@ -346,7 +353,7 @@ for(var i=0;i<16;i++){
 var obs=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)e.target.classList.add("vis");});},{threshold:.12});
 document.querySelectorAll(".reveal").forEach(function(el){obs.observe(el);});
 
-/* ambient music, generated in-page */
+/* fallback ambient music, generated in-page (only if YouTube can't play) */
 function startMusic(){
   try{
     var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
@@ -391,18 +398,67 @@ function setMusicUI(){
   b.setAttribute("aria-label",musicOn?"Pause music":"Play music");
   b.setAttribute("aria-pressed",musicOn?"true":"false");
 }
+
+/* "Until I Found You" instrumental, via the official YouTube embed, looping.
+   The generated ambient track above stays only as a fallback if YouTube
+   cannot load or play (offline, blocked embed, etc.). */
+function startFallback(){
+  if(music){music.ctx.resume();return;}
+  music=startMusic();
+  if(!music){musicOn=false;setMusicUI();}
+}
+function playMusic(){
+  wantMusic=true;musicOn=true;setMusicUI();
+  if(ytReady&&ytPlayer){
+    try{ytPlayer.unMute();ytPlayer.setVolume(70);ytPlayer.playVideo();}catch(e){ytFailed=true;}
+  }
+  if(ytFailed){startFallback();return;}
+  clearTimeout(fallbackTimer);
+  fallbackTimer=setTimeout(function(){
+    if(wantMusic&&!ytPlaying)startFallback();
+  },6000);
+}
+function pauseMusic(){
+  wantMusic=false;musicOn=false;setMusicUI();
+  clearTimeout(fallbackTimer);
+  if(ytPlayer&&ytReady){try{ytPlayer.pauseVideo();}catch(e){}}
+  if(music)music.ctx.suspend();
+}
+window.onYouTubeIframeAPIReady=function(){
+  ytPlayer=new YT.Player("ytPlayer",{
+    width:"200",height:"200",videoId:"tforxWdBU-U",
+    playerVars:{autoplay:0,controls:0,loop:1,playlist:"tforxWdBU-U",playsinline:1,rel:0,iv_load_policy:3},
+    events:{
+      onReady:function(){
+        ytReady=true;
+        try{ytPlayer.setVolume(70);}catch(e){}
+        if(wantMusic)playMusic();
+      },
+      onStateChange:function(e){
+        ytPlaying=(e.data===YT.PlayerState.PLAYING);
+        if(ytPlaying&&music)music.ctx.suspend();
+        if(e.data===YT.PlayerState.ENDED&&wantMusic){
+          try{ytPlayer.seekTo(0);ytPlayer.playVideo();}catch(err){}
+        }
+      },
+      onError:function(){
+        ytFailed=true;
+        if(wantMusic)startFallback();
+      }
+    }
+  });
+};
+/* If the API script itself never arrives, the fallback timer in playMusic
+   starts the ambient track instead. */
 document.getElementById("musicBtn").addEventListener("click",function(){
-  if(!music){music=startMusic();musicOn=!!music;setMusicUI();return;}
-  if(musicOn){music.ctx.suspend();musicOn=false;}
-  else{music.ctx.resume();musicOn=true;}
-  setMusicUI();
+  if(musicOn)pauseMusic();else playMusic();
 });
 
 /* open */
 cover.addEventListener("click",function(){
   app.hidden=false;
   cover.classList.add("opening");
-  music=startMusic();musicOn=!!music;setMusicUI();
+  playMusic();
   setTimeout(function(){cover.remove();},1000);
 });
 
